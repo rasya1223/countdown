@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Solo Menuju Immortal</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  html, body {
+    margin: 0;
+    width: 100%;
+    height: 100%;
+    background: transparent;
+    overflow: hidden;
+    font-family: "Bahnschrift", "Segoe UI", system-ui, sans-serif;
+  }
+  .wrap {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .box { text-align: center; max-width: 100%; }
+  /* Semua ukuran memakai vw/vh: ikut membesar/mengecil saat ukuran source diubah */
+  .label {
+    color: #ffffff;
+    font-size: min(4.2vw, 14vh);
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    margin-bottom: 0.5vh;
+    text-shadow: 0 0.3vh 1vh rgba(0,0,0,0.6);
+  }
+  .time {
+    color: #ffffff;
+    font-size: min(17vw, 55vh);
+    font-weight: 800;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    text-shadow: 0 0.4vh 1.2vh rgba(0,0,0,0.45);
+  }
+  .msg {
+    color: #ffffff;
+    font-size: min(2.6vw, 8vh);
+    line-height: 1.5;
+    text-shadow: 0 0.3vh 1vh rgba(0,0,0,0.6);
+  }
+</style>
+<script src="config.js"></script>
+</head>
+<body>
+<div class="wrap">
+  <div class="box" id="box">
+    <div class="label">SOLO MENUJU IMMORTAL</div>
+    <div class="time" id="time">72:00:00</div>
+  </div>
+</div>
+
+<script>
+/*
+  Tahapan overlay:
+    1. Belum dimulai : tampil 72:00:00 diam.
+    2. Setelah tombol MULAI ditekan : hitungan mundur 10, 9, 8 ... 1.
+    3. Setelah hitungan selesai : countdown 72 jam berjalan.
+    4. Waktu habis : tampil SELESAI.
+
+  Waktu mulai disimpan di Google Apps Script (alamat di config.js), sehingga
+  hitungan tetap berjalan walau live berhenti, tab ditutup, atau PC dimatikan.
+*/
+const TOTAL_SEC = 72 * 3600;   // 72 jam
+const PRE_MS = 10000;          // hitungan mundur 10 detik sebelum mulai
+
+const timeEl = document.getElementById("time");
+const pad = n => String(n).padStart(2, "0");
+
+function fmt(totalSec) {
+  const h = Math.floor(totalSec / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  const s = totalSec % 60;
+  return pad(h) + ":" + pad(m) + ":" + pad(s);
+}
+
+timeEl.textContent = fmt(TOTAL_SEC);
+
+if (typeof API_URL === "undefined" || !API_URL) {
+  document.getElementById("box").innerHTML =
+    '<div class="msg">Alamat Google Script belum diisi di config.js</div>';
+} else {
+  let startMs = null;   // saat countdown 72 jam benar-benar mulai (ms). null = belum dimulai
+  let offset = 0;       // selisih jam server Google dengan jam komputer ini
+
+  // Cadangan bila internet putus: pakai waktu mulai terakhir yang diketahui
+  try {
+    const c = localStorage.getItem("cd_start");
+    if (c) startMs = Number(c);
+  } catch (e) {}
+
+  function saveStart(v) {
+    try {
+      if (v === null) localStorage.removeItem("cd_start");
+      else localStorage.setItem("cd_start", String(v));
+    } catch (e) {}
+  }
+
+  async function sync() {
+    try {
+      const sep = API_URL.indexOf("?") >= 0 ? "&" : "?";
+      const r = await fetch(API_URL + sep + "action=get&t=" + Date.now(), { cache: "no-store" });
+      const d = await r.json();
+      if (d && d.ok) {
+        offset = d.now - Date.now();
+        const s = d.start === null ? null : Number(d.start);
+        if (s !== startMs) { startMs = s; saveStart(s); }
+      }
+    } catch (e) {}
+    // Cek tiap 2 detik selagi menunggu tombol MULAI, tiap 60 detik setelah itu
+    setTimeout(sync, startMs === null ? 2000 : 60000);
+  }
+
+  function tick() {
+    const now = Date.now() + offset;
+    if (startMs === null || now < startMs - PRE_MS) {
+      timeEl.textContent = fmt(TOTAL_SEC);
+    } else if (now < startMs) {
+      timeEl.textContent = String(Math.ceil((startMs - now) / 1000));
+    } else {
+      const ms = startMs + TOTAL_SEC * 1000 - now;
+      timeEl.textContent = ms <= 0 ? "SELESAI" : fmt(Math.ceil(ms / 1000));
+    }
+  }
+
+  sync();
+  tick();
+  setInterval(tick, 250);
+}
+</script>
+</body>
+</html>

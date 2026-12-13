@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Kontrol countdown</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<style>
+  body {
+    margin: 0;
+    padding: 24px 16px;
+    font-family: system-ui, "Segoe UI", sans-serif;
+    background: #f4f6fb;
+    color: #1b2233;
+  }
+  .card {
+    max-width: 480px;
+    margin: 0 auto;
+    background: #ffffff;
+    border-radius: 12px;
+    border: 1px solid #dde3f0;
+    padding: 20px;
+  }
+  h1 { font-size: 20px; margin: 0 0 4px; font-weight: 600; }
+  p.sub { margin: 0 0 16px; color: #5a6480; font-size: 14px; line-height: 1.5; }
+  button.main {
+    width: 100%;
+    margin-top: 12px;
+    padding: 16px;
+    font-size: 20px;
+    font-weight: 700;
+    border-radius: 8px;
+    background: #1b2233;
+    color: #ffffff;
+    border: 1px solid #1b2233;
+    cursor: pointer;
+  }
+  .status {
+    font-size: 15px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: #eef1f8;
+    color: #1b2233;
+    margin-bottom: 8px;
+    line-height: 1.5;
+  }
+  .status.run { background: #dff5e3; color: #1d5a2a; }
+  .status.warn { background: #fff6d6; color: #5c4a00; }
+  .status.err { background: #fde3e3; color: #7a1c1c; }
+  .big { font-size: 40px; font-weight: 700; text-align: center; margin: 4px 0 8px; font-variant-numeric: tabular-nums; }
+</style>
+<script src="config.js"></script>
+</head>
+<body>
+<div class="card">
+  <h1>Kontrol countdown</h1>
+  <p class="sub">Pasang overlay dulu di OBS dan TikTok LIVE Studio. Saat siap, tekan MULAI. Layar live akan menghitung mundur 10 detik, lalu countdown 72 jam berjalan.</p>
+
+  <div class="status" id="state">Memeriksa status...</div>
+  <div class="big" id="big"></div>
+  <div class="status" id="msg" style="display:none"></div>
+
+  <button class="main" id="go">MULAI</button>
+</div>
+
+<script>
+const TOTAL_MS = 72 * 3600 * 1000;
+const PRE_MS = 10000;
+const stateEl = document.getElementById("state");
+const bigEl = document.getElementById("big");
+const msgEl = document.getElementById("msg");
+
+let startMs = null, offset = 0, connected = false;
+
+function msg(text, kind) {
+  msgEl.style.display = "block";
+  msgEl.className = "status " + (kind || "");
+  msgEl.textContent = text;
+}
+
+function wib(ms) {
+  return new Date(ms).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", hour12: false }) + " WIB";
+}
+
+async function call(action) {
+  const sep = API_URL.indexOf("?") >= 0 ? "&" : "?";
+  const url = API_URL + sep + "action=" + action + "&t=" + Date.now();
+  const r = await fetch(url, { cache: "no-store" });
+  const d = await r.json();
+  if (d && d.now) offset = d.now - Date.now();
+  return d;
+}
+
+function render() {
+  if (!connected) return;
+  const now = Date.now() + offset;
+  bigEl.textContent = "";
+  if (startMs === null) {
+    stateEl.className = "status warn";
+    stateEl.textContent = "Belum dimulai. Overlay menampilkan 72:00:00 yang diam.";
+  } else if (now < startMs - PRE_MS) {
+    stateEl.className = "status warn";
+    stateEl.textContent = "Tombol diterima. Hitungan 10 detik akan tampil di layar sebentar lagi...";
+  } else if (now < startMs) {
+    stateEl.className = "status warn";
+    stateEl.textContent = "Hitungan mundur di layar live:";
+    bigEl.textContent = String(Math.ceil((startMs - now) / 1000));
+  } else if (now < startMs + TOTAL_MS) {
+    stateEl.className = "status run";
+    stateEl.textContent = "Countdown 72 jam berjalan sejak " + wib(startMs);
+  } else {
+    stateEl.className = "status";
+    stateEl.textContent = "Countdown sudah selesai.";
+  }
+}
+
+async function refresh() {
+  try {
+    const d = await call("get");
+    if (d && d.ok) {
+      startMs = d.start === null ? null : Number(d.start);
+      connected = true;
+      render();
+    }
+  } catch (e) {
+    connected = false;
+    stateEl.className = "status err";
+    stateEl.textContent = "Tidak bisa terhubung ke Google Script. Cek alamat di config.js.";
+  }
+}
+
+async function start() {
+  if (!confirm("Mulai countdown sekarang?")) return;
+  try {
+    const d = await call("start");
+    if (!d.ok) { msg("Gagal memulai. Coba lagi.", "err"); return; }
+    connected = true;
+    startMs = Number(d.start);
+    msg(d.already
+      ? "Countdown sudah pernah dimulai (" + wib(d.start) + "). Waktunya tidak diubah."
+      : "Tombol MULAI diterima.", d.already ? "warn" : "run");
+    render();
+  } catch (e) {
+    msg("Tidak bisa terhubung ke Google Script.", "err");
+  }
+}
+
+document.getElementById("go").addEventListener("click", start);
+
+if (typeof API_URL === "undefined" || !API_URL) {
+  stateEl.className = "status err";
+  stateEl.textContent = "Alamat Google Script belum diisi di config.js";
+} else {
+  refresh();
+  setInterval(refresh, 5000);
+  setInterval(render, 250);
+}
+</script>
+</body>
+</html>
